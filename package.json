@@ -5,6 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "build": "node -e \"console.log('Static VVS Store build ready')\"",
     "migrate": "node migrate.js",
     "invoice": "python.cmd invoice.py",
     "test": "node --test"

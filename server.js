@@ -8,6 +8,10 @@ const app = express();
 app.use(express.json({ limit: "40mb" }));
 app.use(express.static(__dirname));
 
+app.get(["/", "/index.html"], (_req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
+
 function envValue(name, fallback = "") {
   return process.env[name] || fallback;
 }
@@ -93,7 +97,6 @@ app.get("/api/bootstrap", async (_req, res) => {
         name: row.name,
         cat: row.category,
         price: Number(row.price),
-        cost: Number(row.cost),
         colours: row.colours,
         desc: row.description,
         days: row.delivery_days,
@@ -179,13 +182,44 @@ app.put("/api/admin/settings", requireAdmin, async (req, res) => {
 
 app.post("/api/orders", async (req, res) => {
   const o = req.body;
-  if (!o?.number || !o?.customer || !Array.isArray(o.items)) return res.status(400).json({ error: "Invalid order" });
+  if (!o?.number || !o?.customer || !Array.isArray(o.items) || o.items.length > 100) {
+    return res.status(400).json({ error: "Invalid order" });
+  }
+  let subtotal = 0;
+  const verifiedItems = [];
+  try {
+    for (const item of o.items) {
+      const productId = Number(item.product_id);
+      const quantity = Number(item.quantity);
+      if (!Number.isInteger(productId) || productId < 1 || !Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+        return res.status(400).json({ error: "Invalid item or quantity" });
+      }
+      const result = await pool.query(
+        "select id,name,price,stock from public.products where id=$1",
+        [productId]
+      );
+      const product = result.rows[0];
+      if (!product || product.stock === "Hidden" || product.stock === "Out of stock") {
+        return res.status(400).json({ error: "A product is unavailable" });
+      }
+      const price = Number(product.price);
+      subtotal += price * quantity;
+      verifiedItems.push([product.name, quantity, price]);
+    }
+  } catch (error) {
+    return res.status(500).json({ error: "Could not verify the order" });
+  }
+  const settings = await pool.query("select delivery_fee from public.store_settings where id=1");
+  const deliveryFee = o.delivery_method === "Customer collection"
+    ? 0
+    : Number(settings.rows[0]?.delivery_fee ?? 100);
+  const total = subtotal + deliveryFee;
   await pool.query(
     `insert into public.orders(number,customer,items,subtotal,delivery_fee,total,payment_method)
      values($1,$2,$3,$4,$5,$6,$7)`,
-    [o.number, JSON.stringify(o.customer), JSON.stringify(o.items), o.subtotal, o.delivery_fee, o.total, o.payment_method]
+    [o.number, JSON.stringify(o.customer), JSON.stringify(verifiedItems), subtotal, deliveryFee, total, o.payment_method]
   );
-  res.status(201).json({ ok: true });
+  res.status(201).json({ ok: true, subtotal, delivery_fee: deliveryFee, total });
 });
 
 app.get("/api/admin/orders", requireAdmin, async (_req, res) => {
@@ -193,5 +227,9 @@ app.get("/api/admin/orders", requireAdmin, async (_req, res) => {
   res.json(result.rows);
 });
 
-const port = Number(process.env.PORT || 8091);
-app.listen(port, "127.0.0.1", () => console.log(`VVS Store API running at http://127.0.0.1:${port}`));
+if (require.main === module) {
+  const port = Number(process.env.PORT || 8091);
+  app.listen(port, "127.0.0.1", () => console.log(`VVS Store API running at http://127.0.0.1:${port}`));
+}
+
+module.exports = app;
