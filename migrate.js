@@ -1,0 +1,104 @@
+require("dotenv").config();
+const fs = require("fs");
+const path = require("path");
+const { Client } = require("pg");
+
+function getDatabaseUrl() {
+  const envPath = path.join(__dirname, ".env");
+  const raw = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8") : "";
+  const line = raw.split(/\r?\n/).find((item) => item.trim().startsWith("postgresql://"));
+  if (line) return line.trim();
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  throw new Error("No Supabase PostgreSQL connection string found");
+}
+
+async function migrate() {
+  const client = new Client({ connectionString: getDatabaseUrl(), ssl: { rejectUnauthorized: false } });
+  await client.connect();
+  await client.query(`
+    create table if not exists public.store_settings (
+      id smallint primary key default 1,
+      name text not null,
+      payment jsonb not null default '{}'::jsonb,
+      delivery_fee numeric(12,2) not null default 100,
+      updated_at timestamptz not null default now(),
+      constraint single_store_settings check (id = 1)
+    );
+
+    create table if not exists public.categories (
+      id bigint generated always as identity primary key,
+      name text not null unique,
+      sort_order integer not null default 0,
+      created_at timestamptz not null default now()
+    );
+
+    create table if not exists public.products (
+      id bigint primary key,
+      name text not null,
+      category text not null,
+      price numeric(12,2) not null check (price >= 0),
+      cost numeric(12,2) not null default 0 check (cost >= 0),
+      colours text not null default '',
+      description text not null default '',
+      delivery_days text not null default '5-10 working days',
+      stock text not null default 'Available',
+      images jsonb not null default '[]'::jsonb,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now()
+    );
+
+    create table if not exists public.orders (
+      id bigint generated always as identity primary key,
+      number text not null unique,
+      customer jsonb not null,
+      items jsonb not null,
+      subtotal numeric(12,2) not null,
+      delivery_fee numeric(12,2) not null,
+      total numeric(12,2) not null,
+      payment_method text not null,
+      status text not null default 'new',
+      created_at timestamptz not null default now()
+    );
+
+    create table if not exists public.app_admins (
+      user_id uuid primary key,
+      email text not null,
+      created_at timestamptz not null default now()
+    );
+
+    create index if not exists products_category_idx on public.products(category);
+    create index if not exists products_stock_idx on public.products(stock);
+    create index if not exists orders_created_idx on public.orders(created_at desc);
+
+    alter table public.store_settings enable row level security;
+    alter table public.categories enable row level security;
+    alter table public.products enable row level security;
+    alter table public.orders enable row level security;
+    alter table public.app_admins enable row level security;
+
+    drop policy if exists "public read store" on public.store_settings;
+    create policy "public read store" on public.store_settings for select using (true);
+    drop policy if exists "public read categories" on public.categories;
+    create policy "public read categories" on public.categories for select using (true);
+    drop policy if exists "public read products" on public.products;
+    create policy "public read products" on public.products for select using (stock <> 'Hidden');
+
+    insert into public.store_settings (id, name)
+    values (1, 'VVS')
+    on conflict (id) do nothing;
+
+    insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    values ('vvs-products', 'vvs-products', true, 20971520, array['image/jpeg','image/png','image/webp'])
+    on conflict (id) do update set
+      public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+  `);
+  await client.end();
+  console.log("Database schema and vvs-products bucket are ready.");
+}
+
+migrate().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
