@@ -88,7 +88,7 @@ async function migrate() {
     on conflict (id) do nothing;
 
     insert into public.categories (name, sort_order)
-    values ('Bags', 0), ('Shoes', 1), ('Clothing', 2), ('Home', 3)
+    values ('Bags', 0), ('Shoes', 1), ('Clothing', 2), ('Thrifting Clothes', 3), ('Home', 4)
     on conflict (name) do update set sort_order = excluded.sort_order;
 
     insert into public.products
@@ -98,8 +98,8 @@ async function migrate() {
       (1,'Canvas weekender','Bags',980,0,'Black, Cream, Sage','Sample description. Edit this in Store admin.','5-10 working days','Available','[]'),
       (2,'Lace-up derby','Shoes',1200,0,'Black, Cream, Sage','Sample description. Edit this in Store admin.','5-10 working days','Available','[]'),
       (3,'Everyday sneaker','Shoes',850,0,'Black, Cream, Sage','Sample description. Edit this in Store admin.','5-10 working days','Available','[]'),
-      (4,'Relaxed blazer','Clothing',1600,0,'Black, Cream, Sage','Sample description. Edit this in Store admin.','5-10 working days','Available','[]'),
-      (5,'Knit polo','Clothing',640,0,'Black, Cream, Sage','Sample description. Edit this in Store admin.','5-10 working days','Available','[]'),
+      (4,'Relaxed blazer','Thrifting Clothes',1600,0,'Black, Cream, Sage','Pre-loved statement piece. Edit this in Store admin.','5-10 working days','Available','[]'),
+      (5,'Knit polo','Thrifting Clothes',640,0,'Black, Cream, Sage','Curated pre-loved knit. Edit this in Store admin.','5-10 working days','Available','[]'),
       (6,'Curve armchair','Home',3900,0,'Black, Cream, Sage','Sample description. Edit this in Store admin.','5-10 working days','Available','[]'),
       (7,'Lounge chair','Home',2750,0,'Black, Cream, Sage','Sample description. Edit this in Store admin.','5-10 working days','Available','[]')
     on conflict (id) do update set
