@@ -20,10 +20,13 @@ async function migrate() {
       id smallint primary key default 1,
       name text not null,
       payment jsonb not null default '{}'::jsonb,
+      music_url text not null default '',
       delivery_fee numeric(12,2) not null default 100,
       updated_at timestamptz not null default now(),
       constraint single_store_settings check (id = 1)
     );
+
+    alter table public.store_settings add column if not exists music_url text not null default '';
 
     create table if not exists public.categories (
       id bigint generated always as identity primary key,
@@ -112,7 +115,7 @@ async function migrate() {
       stock=excluded.stock;
 
     insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-    values ('vvs-products', 'vvs-products', true, 20971520, array['image/jpeg','image/png','image/webp'])
+    values ('vvs-products', 'vvs-products', true, 20971520, array['image/jpeg','image/png','image/webp','audio/mpeg','audio/mp4','audio/ogg','audio/wav'])
     on conflict (id) do update set
       public = excluded.public,
       file_size_limit = excluded.file_size_limit,

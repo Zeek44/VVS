@@ -72,6 +72,7 @@ input,select,textarea{background:var(--bg);border:0;border-bottom:1px solid var(
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .wide{grid-column:1/-1}
 .acts{display:flex;gap:16px}
+.music-control{position:fixed;right:20px;bottom:20px;z-index:20;padding:12px 18px;background:var(--ink);color:var(--bg);border:1px solid var(--line);box-shadow:0 4px 18px #0002;font-size:13px}
 footer{border-top:1px solid var(--line);margin-top:72px;color:var(--mute);font-size:13px}
 @media(max-width:780px){.grid{grid-template-columns:1fr 1fr;gap:28px 10px}.shop-categories{grid-template-columns:1fr 1fr}.hero{min-height:360px;grid-template-columns:1fr}.hero h1{font-size:44px}.split,.fields{grid-template-columns:1fr}.hide{display:none}.logo{font-size:24px}nav{gap:14px}header nav:first-child a:nth-child(3){display:none}}
 </style>
@@ -84,6 +85,8 @@ footer{border-top:1px solid var(--line);margin-top:72px;color:var(--mute);font-s
 </header>
 <main id="app"></main>
 <footer>Preview version. Orders are not sent to the store automatically. <a class="on" href="#admin">Store admin</a></footer>
+<audio id="background-music" loop preload="none"></audio>
+<button id="music-control" class="music-control" type="button" hidden>Play music</button>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script>
 const $=s=>document.querySelector(s),money=n=>'N$'+Number(n).toLocaleString('en-US'); let DEL=100;
@@ -96,7 +99,28 @@ let P=get('products',seed),cats=get('cats',['Bags','Shoes','Clothing','Home']),c
 let store=get('store','VVS');
 // Put your real details here (or enter them in Store admin, which only affects that browser).
 let pay=get('pay',{email:'',holder:'',bank:'',account:'',branch:'',blue:'',easy:''}),order=get('order2',null);
-let adminToken=localStorage.getItem('vvs_admin_token')||'',backendReady=false;
+let adminToken=sessionStorage.getItem('vvs_admin_token')||localStorage.getItem('vvs_admin_token')||'',backendReady=false,musicUrl='',adminSessionChecked=!adminToken;
+if(adminToken)sessionStorage.setItem('vvs_admin_token',adminToken);
+localStorage.removeItem('vvs_admin_token');
+const lockAdmin=()=>{adminToken='';sessionStorage.removeItem('vvs_admin_token');localStorage.removeItem('vvs_admin_token')};
+if(location.hash!=='#admin')lockAdmin();
+const music=$('#background-music'),musicControl=$('#music-control');
+async function setMusic(url){
+musicUrl=url||'';
+if(!musicUrl){music.pause();music.removeAttribute('src');musicControl.hidden=true;return}
+if(music.src!==new URL(musicUrl,location.href).href){music.src=musicUrl;music.volume=.18;musicControl.hidden=false}
+musicControl.hidden=false;
+if(localStorage.getItem('vvs_music_disabled')==='1'){musicControl.textContent='Play music';return}
+if(location.hash==='#admin'){musicControl.textContent='Play music';return}
+try{await music.play();musicControl.textContent='Pause music'}
+catch(e){musicControl.textContent='Play music'}
+}
+musicControl.addEventListener('click',async()=>{
+if(music.paused){try{localStorage.removeItem('vvs_music_disabled');await music.play();musicControl.textContent='Pause music'}catch(e){musicControl.textContent='Play music'}}
+else{music.pause();localStorage.setItem('vvs_music_disabled','1');musicControl.textContent='Play music'}
+});
+music.addEventListener('play',()=>{musicControl.textContent='Pause music'});
+music.addEventListener('pause',()=>{if(musicUrl)musicControl.textContent='Play music'});
 async function loadBackend(){
 try{
 const r=await fetch('/api/bootstrap');
@@ -106,11 +130,10 @@ P=d.products?.length?d.products:P;
 cats=d.categories?.length?d.categories:cats;
 store=d.store||store;
 pay={...pay,...(d.pay||{})};
+await setMusic(d.music_url);
 DEL=Number(d.delivery_fee??DEL);
 backendReady=true;
-if(adminToken){
-try{await adminRequest('/api/admin/session')}catch(e){adminToken='';localStorage.removeItem('vvs_admin_token')}
-}
+if(adminToken){try{await adminRequest('/api/admin/session')}catch(e){lockAdmin()}finally{adminSessionChecked=true}}
 render();
 }catch(e){}
 }
@@ -163,8 +186,8 @@ const totals=()=>{const s=cart.reduce((t,i)=>t+by(i.id).price*i.n,0);return`<div
 function admin(){
 const p=by(edit)||{name:'',cat:cats[0],price:'',cost:'',colours:'',desc:'',days:'5–10 working days',stock:'Available'};
 const f=(k,label,type='text',extra='')=>`<label>${label}<input name="${k}" type="${type}" value="${esc(p[k])}" ${extra}></label>`;
-if(!adminToken)return`<div class="bar"><h1>Store admin</h1></div><form id="admin-login" class="fields" style="max-width:420px"><label class="wide">Email<input name="email" type="email" required></label><label class="wide">Password<input name="password" type="password" required></label><button class="btn wide" type="submit">Sign in</button></form><p role="status">${esc(msg)}</p>`;
-return`<div class="bar"><h1>Store admin</h1><button class="on" data-adminlogout>Sign out</button></div><p role="status">${msg}</p><label style="display:block;max-width:420px;margin-bottom:32px">Store name (press Enter to save)<input id="sn" maxlength="24" value="${esc(store)}"></label><h2>Payment details shown on invoices</h2><div class="fields" style="margin-bottom:32px">${Object.entries(payNames).map(([k,l])=>`<label>${l}<input data-pay="${k}" value="${esc(pay[k])}"></label>`).join('')}</div><div class="split"><div><h2>${by(edit)?'Edit product':'Add a product'}</h2><form id="pf" class="fields">${f('name','Product name','text','required')}<label>Category<select name="cat">${opts(cats,p.cat)}</select></label>${f('price','Selling price (N$)','number','required min="1" step="0.01"')}${f('cost','Cost price (N$, private)','number','min="0" step="0.01"')}${f('colours','Colours, separated by commas')}${f('days','Delivery estimate')}<label class="wide">Description<textarea name="desc" rows="3">${esc(p.desc)}</textarea></label><label class="wide">Availability<select name="stock">${opts(['Available','Out of stock','Hidden'],p.stock)}</select></label><label class="wide">Photos (up to 3)<input id="up" type="file" accept="image/*" multiple></label><label class="wide"><input type="checkbox" id="studio" style="width:auto" ${useStudio?'checked':''}> White studio display (turn off before uploading to keep the original)</label><div class="wide thumbs">${photos.map((s,i)=>`<button type="button" data-unphoto="${i}" aria-label="Remove photo"><div class="ph"><img src="${s}" alt=""></div>Remove</button>`).join('')}</div></form><button class="btn" data-save>Save product</button>${by(edit)?'<p><button class="on" data-edit="">Cancel editing</button></p>':''}
+if(!adminToken||!adminSessionChecked)return`<div class="bar"><h1>Store admin</h1></div><form id="admin-login" class="fields" style="max-width:420px"><label class="wide">Email<input name="email" type="email" required></label><label class="wide">Password<input name="password" type="password" required></label><button class="btn wide" type="submit">Sign in</button></form><p role="status">${esc(msg)}</p>`;
+return`<div class="bar"><h1>Store admin</h1><button class="on" data-adminlogout>Sign out</button></div><p role="status">${msg}</p><label style="display:block;max-width:420px;margin-bottom:32px">Store name (press Enter to save)<input id="sn" maxlength="24" value="${esc(store)}"></label><h2>Payment details shown on invoices</h2><div class="fields" style="margin-bottom:32px">${Object.entries(payNames).map(([k,l])=>`<label>${l}<input data-pay="${k}" value="${esc(pay[k])}"></label>`).join('')}</div><section style="margin:30px 0"><h2>Background music</h2><p class="mute">${musicUrl?'A song is set. Browsers may require visitors to press Play before sound starts.':'Upload a song to offer background music on the shop.'}</p><label style="display:block;max-width:480px">Upload audio (MP3, M4A, OGG, WAV; up to 15 MB)<input id="music-upload" type="file" accept="audio/mpeg,audio/mp4,audio/ogg,audio/wav"></label>${musicUrl?'<button class="on" style="margin-top:12px" data-music-remove>Remove background song</button>':''}<p id="music-status" role="status"></p></section><div class="split"><div><h2>${by(edit)?'Edit product':'Add a product'}</h2><form id="pf" class="fields">${f('name','Product name','text','required')}<label>Category<select name="cat">${opts(cats,p.cat)}</select></label>${f('price','Selling price (N$)','number','required min="1" step="0.01"')}${f('cost','Cost price (N$, private)','number','min="0" step="0.01"')}${f('colours','Colours, separated by commas')}${f('days','Delivery estimate')}<label class="wide">Description<textarea name="desc" rows="3">${esc(p.desc)}</textarea></label><label class="wide">Availability<select name="stock">${opts(['Available','Out of stock','Hidden'],p.stock)}</select></label><label class="wide">Photos (up to 3)<input id="up" type="file" accept="image/*" multiple></label><label class="wide"><input type="checkbox" id="studio" style="width:auto" ${useStudio?'checked':''}> White studio display (turn off before uploading to keep the original)</label><div class="wide thumbs">${photos.map((s,i)=>`<button type="button" data-unphoto="${i}" aria-label="Remove photo"><div class="ph"><img src="${s}" alt=""></div>Remove</button>`).join('')}</div></form><button class="btn" data-save>Save product</button>${by(edit)?'<p><button class="on" data-edit="">Cancel editing</button></p>':''}
 <h2 style="margin-top:40px">Categories</h2>${cats.map((c,i)=>`<div class="row"><input data-ren="${i}" value="${esc(c)}" aria-label="Category name"><button data-delcat="${i}">Remove</button></div>`).join('')}<div class="row"><input id="nc" placeholder="New category, e.g. Jewellery"><button data-addcat>Add</button></div></div>
 <div><h2>Products (${P.length})</h2>${P.map(x=>`<div class="item">${pic(x)}<div>${esc(x.name)}<div class="mute">${esc(x.cat)}, ${money(x.price)}, ${x.stock}${x.cost>0?`, margin ${money(x.price-x.cost)}`:''}</div></div><div class="acts"><button data-edit="${x.id}">Edit</button><button data-del="${x.id}">${x.id===edit?'':'Delete'}</button></div></div>`).join('')}</div></div>`}
 function render(){
@@ -208,6 +231,22 @@ document.addEventListener('change',async e=>{const t=e.target;
 if(t.dataset.pay){pay[t.dataset.pay]=t.value.trim();put('pay',pay)}
 else if(t.getAttribute('aria-label')=='Delivery option'){DEL=t.value=='Customer collection'?0:100;$('#tot').innerHTML=totals()}
 else if(t.id=='studio')useStudio=t.checked;
+else if(t.id=='music-upload'&&t.files[0]){
+const file=t.files[0],status=$('#music-status');
+if(file.size>15*1024*1024){if(status)status.textContent='Choose an audio file smaller than 15 MB.';t.value='';return}
+if(!['audio/mpeg','audio/mp4','audio/ogg','audio/wav'].includes(file.type)){if(status)status.textContent='Use an MP3, M4A, OGG, or WAV audio file.';t.value='';return}
+if(status)status.textContent='Uploading song...';
+try{
+const signed=await adminRequest('/api/admin/music/upload-url',{method:'POST',body:JSON.stringify({contentType:file.type,size:file.size})});
+const upload=await fetch(`${signed.upload_url}?token=${encodeURIComponent(signed.token)}`,{method:'PUT',headers:{'Content-Type':file.type},body:file});
+if(!upload.ok)throw new Error('Audio upload failed. Try the file again.');
+const result=await adminRequest('/api/admin/music',{method:'PUT',body:JSON.stringify({key:signed.key})});
+musicUrl=result.music_url;
+await setMusic(musicUrl);
+msg='Background song saved.';
+render();
+}catch(error){if(status)status.textContent=error.message}
+}
 else if(t.id=='up'){for(const f of[...t.files].slice(0,3-photos.length)){try{photos.push(await shrink(f))}catch(x){msg='That file could not be read. Use a JPG or PNG.'}}redraw()}
 else if(t.id=='sn'){const v=t.value.trim();if(v){store=v;msg=put('store',v)?'Store name saved.':'This browser blocked saving, so the name will be lost on reload.'}redraw()}
 else if(t.dataset.ren){const i=+t.dataset.ren,v=t.value.trim(),old=cats[i];if(v&&!cats.includes(v)){cats[i]=v;P.forEach(p=>{if(p.cat==old)p.cat=v});if(cat==old)cat=v;keep()}redraw()}});
@@ -221,7 +260,8 @@ else if(d.q){const[k,v]=d.q.split(',').map(Number);cart[k].n+=v;if(!cart[k].n)ca
 else if('order'in d){if($('#f').reportValidity()){(async()=>{const v=[...$('#f').elements].map(e=>e.value),sub=cart.reduce((t,i)=>t+by(i.id).price*i.n,0);done=(store.replace(/[^a-z0-9]/gi,'').slice(0,4).toUpperCase()||'ORD')+'-'+Date.now().toString().slice(-6);order={no:done,store,date:new Date().toLocaleDateString('en-GB'),bill:[v[0],v[2]+', '+v[1],[v[5],v[4],v[3]].join(', ')],note:v[7]+(v[6]?': '+v[6]:''),from:[store,pay.email,[pay.phone,pay.address].filter(Boolean).join(', ')],items:cart.map(i=>[by(i.id).name+(i.c?' ('+i.c+')':''),i.n,by(i.id).price]),fee:DEL,total:sub+DEL,method:v[8],pay:payLines(v[8])};if(backendReady){try{await fetch('/api/orders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({number:order.no,customer:{name:v[0],email:v[1],phone:v[2],region:v[3],town:v[4],address:v[5],instructions:v[6],delivery:v[7]},delivery_method:v[7],items:cart.map(i=>({product_id:i.id,quantity:i.n})),payment_method:order.method})})}catch(e){}}put('order2',order);cart=[];put('cart',cart);location.hash='done';invoice()})();}return}
 else if('invoice'in d){invoice();return}
 else if('edit'in d){edit=d.edit===''?null:+d.edit;photos=[...(by(edit)?.imgs||[])];render();scrollTo(0,0);return}
-else if(d.adminlogout){adminToken='';localStorage.removeItem('vvs_admin_token');render();return}
+else if(d.adminlogout){lockAdmin();render();return}
+else if(d.musicRemove){(async()=>{try{await adminRequest('/api/admin/music',{method:'DELETE'});musicUrl='';await setMusic('');msg='Background song removed.';render()}catch(error){msg=error.message;render()}})();return}
 else if(d.del){if(+d.del===edit)return;if(!d.sure){d.sure=1;b.textContent='Confirm delete';return}(async()=>{try{if(adminToken&&backendReady)await adminRequest('/api/admin/products/'+d.del,{method:'DELETE'});P=P.filter(p=>p.id!=d.del);await keep();redraw()}catch(e){msg=e.message;redraw()}})();return}
 else if('save'in d){const f=$('#pf');if(!cats.length){msg='Add a category first.';redraw();return}if(!f.reportValidity())return;(async()=>{try{const o=Object.fromEntries(new FormData(f));o.price=+o.price;o.cost=+o.cost;o.imgs=[];for(let i=0;i<photos.length;i++){if(photos[i].startsWith('data:image/')){const r=await adminRequest('/api/admin/upload',{method:'POST',body:JSON.stringify({dataUrl:photos[i],filename:(o.name||'product')+'.jpg'})});o.imgs.push(r.url)}else o.imgs.push(photos[i])}o.id=by(edit)?edit:Date.now();by(edit)?Object.assign(by(edit),o):P.push(o);if(adminToken&&backendReady)await adminRequest('/api/admin/products/'+o.id,{method:'PUT',body:JSON.stringify(o)});await keep();edit=null;photos=[];render();scrollTo(0,0)}catch(e){msg=e.message;redraw()}})();return}
 else if('addcat'in d){const v=$('#nc').value.trim();if(v&&!cats.includes(v)){cats.push(v);keep()}redraw();return}
@@ -239,14 +279,15 @@ const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'a
 const d=await r.json();
 if(!r.ok)throw new Error(d.error||'Login failed');
 adminToken=d.access_token;
-localStorage.setItem('vvs_admin_token',adminToken);
+sessionStorage.setItem('vvs_admin_token',adminToken);
+adminSessionChecked=true;
 msg='Signed in.';
 render();
 }catch(x){msg=x.message;render()}
 })();
 }
 });
-addEventListener('hashchange',()=>{msg='';shot=0;DEL=100;render();scrollTo(0,0)});
+addEventListener('hashchange',e=>{if(new URL(e.oldURL).hash==='#admin'&&new URL(e.newURL).hash!=='#admin')lockAdmin();msg='';shot=0;DEL=100;render();scrollTo(0,0)});
 document.documentElement.dataset.theme=get('theme','light');
 render();
 loadBackend();

@@ -4,7 +4,8 @@ Open: double-click index.html. Fonts need an internet connection.
 Admin: click "Store admin" at the bottom (or add #admin to the address).
 
 Included: shop, product pages, cart, checkout with PDF invoice, admin (products,
-categories, store and payment details), themes, photo display, invoice.py.
+categories, store and payment details, background music), themes, photo display,
+invoice.py.
 
 Not included: server, database, login, real payments or order emails.
 Do not use it to take real orders. Products and photos are saved only in the
@@ -40,6 +41,9 @@ ADMIN WORKFLOW
    insert into public.app_admins (user_id, email)
    values ('<auth-user-uuid>', 'admin@example.com');
 4. Open #admin, sign in with the Supabase email and password, then manage the catalog.
+5. Upload an MP3, M4A, OGG, or WAV file in the Background music section. The shop
+   attempts autoplay; browsers may block sound until a visitor presses Play.
+   Leaving the admin route automatically signs out that browser tab.
 
 ORDERS
 Customer checkout creates a row in public.orders. The admin API and storage operations

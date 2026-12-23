@@ -97,6 +97,7 @@ app.get("/api/bootstrap", async (_req, res) => {
     bootstrapCache = {
       store: settings.rows[0]?.name || "VVS",
       pay: settings.rows[0]?.payment || {},
+      music_url: settings.rows[0]?.music_url || "",
       delivery_fee: Number(settings.rows[0]?.delivery_fee ?? 100),
       categories: categories.rows.map((row) => row.name),
       products: products.rows.map((row) => ({
@@ -143,6 +144,55 @@ app.post("/api/admin/upload", requireAdmin, async (req, res) => {
     return res.status(response.status).json({ error: "Upload failed", detail: text });
   }
   res.json({ url: `${supabaseUrl}/storage/v1/object/public/vvs-products/${key}` });
+});
+
+app.post("/api/admin/music/upload-url", requireAdmin, async (req, res) => {
+  const { contentType, size } = req.body || {};
+  const extensions = { "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/wav": "wav" };
+  if (!extensions[contentType] || !Number.isInteger(size) || size < 1 || size > 15 * 1024 * 1024 || !secretKey) {
+    return res.status(400).json({ error: "Choose an MP3, M4A, OGG, or WAV file smaller than 15 MB" });
+  }
+  const key = `music/${Date.now()}-${require("crypto").randomUUID()}.${extensions[contentType]}`;
+  const signed = await fetch(`${supabaseUrl}/storage/v1/object/upload/sign/vvs-products/${key}`, {
+    method: "POST",
+    headers: {
+      apikey: secretKey,
+      authorization: `Bearer ${secretKey}`,
+      "Content-Type": "application/json",
+      "x-upsert": "false",
+    },
+  });
+  const data = await signed.json().catch(() => ({}));
+  if (!signed.ok || !data.token) {
+    return res.status(signed.status || 502).json({ error: "Could not prepare the background song upload", detail: data.message });
+  }
+  res.json({ key, token: data.token, upload_url: `${supabaseUrl}/storage/v1/object/upload/sign/vvs-products/${key}` });
+});
+
+app.put("/api/admin/music", requireAdmin, async (req, res) => {
+  const { key } = req.body || {};
+  if (typeof key !== "string" || !/^music\/[0-9]+-[a-f0-9-]+\.(mp3|m4a|ogg|wav)$/.test(key)) {
+    return res.status(400).json({ error: "Invalid background song path" });
+  }
+  const stored = await fetch(`${supabaseUrl}/storage/v1/object/vvs-products/${key}`, {
+    method: "HEAD",
+    headers: { apikey: secretKey, authorization: `Bearer ${secretKey}` },
+  });
+  if (!stored.ok) return res.status(400).json({ error: "The audio upload could not be verified" });
+  const url = `${supabaseUrl}/storage/v1/object/public/vvs-products/${key}`;
+  try {
+    await pool.query("update public.store_settings set music_url=$1,updated_at=now() where id=1", [url]);
+    invalidateBootstrap();
+    res.json({ ok: true, music_url: url });
+  } catch (error) {
+    res.status(500).json({ error: "Song uploaded, but the store setting could not be saved" });
+  }
+});
+
+app.delete("/api/admin/music", requireAdmin, async (_req, res) => {
+  await pool.query("update public.store_settings set music_url='',updated_at=now() where id=1");
+  invalidateBootstrap();
+  res.json({ ok: true });
 });
 
 app.put("/api/admin/products/:id", requireAdmin, async (req, res) => {
