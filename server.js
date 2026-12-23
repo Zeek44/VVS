@@ -64,6 +64,9 @@ app.get("/api/config", (_req, res) => {
 app.post("/api/admin/login", async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) return res.status(400).json({ error: "Email and password are required" });
+  if (String(email).length > 254 || String(password).length > 200) {
+    return res.status(400).json({ error: "Invalid login details" });
+  }
   const response = await fetch(`${supabaseUrl}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: publishableKey, "Content-Type": "application/json" },
@@ -74,6 +77,10 @@ app.post("/api/admin/login", async (req, res) => {
   const admin = await pool.query("select 1 from public.app_admins where user_id = $1", [data.user.id]);
   if (!admin.rowCount) return res.status(403).json({ error: "This account is not an administrator" });
   res.json({ access_token: data.access_token });
+});
+
+app.get("/api/admin/session", requireAdmin, (req, res) => {
+  res.json({ ok: true, email: req.user.email, user_id: req.user.id });
 });
 
 app.get("/api/bootstrap", async (_req, res) => {

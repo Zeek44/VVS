@@ -106,6 +106,9 @@ store=d.store||store;
 pay={...pay,...(d.pay||{})};
 DEL=Number(d.delivery_fee??DEL);
 backendReady=true;
+if(adminToken){
+try{await adminRequest('/api/admin/session')}catch(e){adminToken='';localStorage.removeItem('vvs_admin_token')}
+}
 render();
 }catch(e){}
 }
